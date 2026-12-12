@@ -32,3 +32,8 @@ export interface Post {
     contentParagraphs: string[] | undefined; // generated
     images: PostImage[];
 }
+
+export interface SlideshowItem {
+	collectionIndex: number;
+	imageIndex: number;
+}

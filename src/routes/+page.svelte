@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageProps } from './$types';
-    import type { PostImage } from '$lib/types';
+    import type { PostImage, SlideshowItem } from '$lib/types';
     import { fade, fly } from 'svelte/transition';
     import { resolve } from '$app/paths';
     import { onMount } from 'svelte';
@@ -16,9 +16,9 @@
     let autoHideNavigation = $state(false);
     let collectionsExpanded = $state(false);
     let settingsExpanded = $state(false);
-    let slideshowCollectionIndex = $state(-1);
+    let slideshowIndex = $state(-1);
     let slideshowInterval = $state(10);
-    let slideshowCollections = $state([] as any[]);
+    let slideshowOrder = $state([] as SlideshowItem[]);
     let useFirstImage = $state(false);
     let useSecondImage = $state(false);
     let firstImage = $state({} as HTMLImageElement);
@@ -60,6 +60,21 @@
 
         return result;
     }
+
+	function getSlideshowItems(array: PostImage[], collectionIndex: number): SlideshowItem[]
+	{
+		let result = [] as SlideshowItem[];
+
+		for (let i = 0; i < array.length; ++i)
+		{
+			result.push({
+				 collectionIndex: collectionIndex,
+				 imageIndex: i
+			});
+		}
+
+		return result;
+	}
 
     // Clear and Set a new image change timer.
     function setChangeImageTimer(millis: number)
@@ -106,9 +121,23 @@
         settingsExpanded = false;
         autoHideNavigation = true;
 
-        slideshowCollections = thisOnly ? [data.collections[selected]] : data.collections;
+		if (thisOnly)
+		{
+			slideshowOrder = getSlideshowItems(data.collections[selected].titleImages, selected);
+		}
+		else
+		{
+			let allItems = [] as SlideshowItem[];
+			for (let i = 0; i < data.collections.length; ++i)
+			{
+				const items = getSlideshowItems(data.collections[i].titleImages, i);
+				allItems = allItems.concat(items);
+			}
 
-        slideshowCollectionIndex = 0;
+			slideshowOrder = getShuffledArray(allItems, -1);
+		}
+
+        slideshowIndex = 0;
         imageIndex = -1;
         setChangeImageTimer(100);
     }
@@ -128,7 +157,7 @@
 
         autoHideNavigation = false;
         settingsExpanded = false;
-        slideshowCollectionIndex = -1;
+        slideshowIndex = -1;
         imageIndex = -1;
         setChangeImageTimer(100);
     }
@@ -169,22 +198,35 @@
     // Increment image to show and request the change with the next internal image container.
     // Once the image is loaded, we switch image container to show which causes a transition between them.
     function changeImage() {
-        imageIndex = (imageIndex + 1) % imageOrder.length;
+		let image: PostImage;
+
+		if (slideshowIndex >= 0)
+		{
+			slideshowIndex = (slideshowIndex + 1) % slideshowOrder.length;
+			const item = slideshowOrder[slideshowIndex];
+			
+			image = data.collections[item.collectionIndex].titleImages[item.imageIndex];
+		}
+		else
+		{
+			imageIndex = (imageIndex + 1) % imageOrder.length;
+			image = imageOrder[imageIndex];
+		}
 
         if (useFirstImage) {
             // we'll be applying this to the second image
-            secondImage.src = imageOrder[imageIndex].src;
+            secondImage.src = image.src;
         }
         else {
             // applying to the first image
-            firstImage.src = imageOrder[imageIndex].src;
+            firstImage.src = image.src;
         }
     }
 
     // Utility function to consolidate image duration based on mode.
     function getImageChangeTime()
     {
-        return slideshowCollectionIndex >= 0 ? slideshowInterval * 1000 : 10000;
+        return slideshowIndex >= 0 ? slideshowInterval * 1000 : 10000;
     }
 
     // Callback for "first" image being loaded ("first" image container).
@@ -251,8 +293,8 @@
 
 <!-- Main content -->
 <div class="overlay" >
-{#if selected >= 0 || (slideshowCollectionIndex >= 0 && slideshowCollections.length > 0)}
-    {@const collection = slideshowCollectionIndex >= 0 ? slideshowCollections[slideshowCollectionIndex] : data.collections[selected]}
+{#if selected >= 0 || (slideshowIndex >= 0 && slideshowOrder.length > 0)}
+    {@const collection = slideshowIndex >= 0 ? data.collections[slideshowOrder[slideshowIndex].collectionIndex] : data.collections[selected]}
     <div transition:fade class="collection-page" id="image-root">
 
         <!-- Handle which image to display, with fade transitions -->
@@ -328,7 +370,7 @@
     <h4 class="settings-title">Slideshow</h4>
 
     <!-- TODO: support more options, several collections, configs per type of slideshow? -->
-    {#if slideshowCollectionIndex < 0}
+    {#if slideshowIndex < 0}
         <div class="settings-option">
             <p class="inline-text settings-no-margins">Image duration</p>
             <input class="settings-input" type="number" min="5" max="600" step="1" value={slideshowInterval} size="5" 
